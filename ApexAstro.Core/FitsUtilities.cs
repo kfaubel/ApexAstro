@@ -226,10 +226,30 @@ namespace ApexAstro.Core
 
         /// <summary>
         /// Format a FITS header value for display with keyword-specific formatting rules.
-        /// Applies RA/Dec degree-to-sexagesimal conversion for known coordinate keywords.
+        /// Applies RA/Dec degree-to-sexagesimal conversion for known coordinate keywords,
+        /// and rounds temperature values to whole numbers.
         /// </summary>
         public static string FormatHeaderValue(string keyword, object value)
         {
+            // Special case: temperature keywords should be rounded to whole numbers
+            if (!string.IsNullOrWhiteSpace(keyword) &&
+                (keyword.Equals("CCD-TEMP", StringComparison.OrdinalIgnoreCase) ||
+                 keyword.Equals("CCD_TEMP", StringComparison.OrdinalIgnoreCase) ||
+                 keyword.Equals("CCD_TIME", StringComparison.OrdinalIgnoreCase) ||
+                 keyword.Equals("TEMP", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (TryParseNumeric(value, out var numericValue))
+                {
+                    var rounded = Math.Round(numericValue);
+                    // Ensure -0 displays as 0
+                    if (rounded == 0)
+                    {
+                        rounded = Math.Abs(rounded);
+                    }
+                    return rounded.ToString();
+                }
+            }
+
             var fallback = FormatHeaderValue(value);
             return FormatCoordinateKeywordValue(keyword, value, fallback);
         }
@@ -293,6 +313,30 @@ namespace ApexAstro.Core
                     return double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out degrees);
                 default:
                     degrees = 0;
+                    return false;
+            }
+        }
+
+        private static bool TryParseNumeric(object value, out double numeric)
+        {
+            switch (value)
+            {
+                case double d when double.IsFinite(d):
+                    numeric = d;
+                    return true;
+                case float f when float.IsFinite(f):
+                    numeric = f;
+                    return true;
+                case int i:
+                    numeric = i;
+                    return true;
+                case long l:
+                    numeric = l;
+                    return true;
+                case string s:
+                    return double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out numeric);
+                default:
+                    numeric = 0;
                     return false;
             }
         }

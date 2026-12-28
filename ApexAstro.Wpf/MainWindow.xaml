@@ -30,7 +30,8 @@
         <!-- Menu Bar -->
         <Menu Grid.Row="0"
               Background="{DynamicResource ThemeToolbarBackground}"
-              Foreground="{DynamicResource ThemeForeground}">
+              Foreground="{DynamicResource ThemeForeground}"
+              FontSize="15">
             <MenuItem Header="_File">
                 <MenuItem Header="Open Folder..."
                           InputGestureText="Ctrl+Shift+O"
@@ -116,26 +117,32 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
+                    <!-- Reject Marked Button - Left Aligned -->
+                    <Button Name="RejectMarkedButton" Grid.Column="0" Content="Reject marked" 
+                            Click="RejectMarkedButton_Click" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,4,4"
+                            ToolTip="Reject Files&#10;Move selected files to the 'rejected' subdirectory" />
+                    
                     <!-- Delete Selected Button - Left Aligned -->
-                    <Button Name="DeleteSelectedButton" Grid.Column="0" Content="Delete marked" 
+                    <Button Name="DeleteSelectedButton" Grid.Column="1" Content="Delete marked" 
                             Click="DeleteSelectedButton_Click" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,4,4"
                             ToolTip="Delete Files&#10;Move selected files to the Recycle Bin" />
                     
                     <!-- Move Selected Button - Left Aligned -->
-                    <Button Name="MoveSelectedButton" Grid.Column="1" Content="Move marked..." 
+                    <Button Name="MoveSelectedButton" Grid.Column="2" Content="Move marked..." 
                             Click="MoveSelectedButton_Click" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,4,4"
                             ToolTip="Move Files&#10;Move marked files to a folder or the Recycle Bin" />
                     
                     <!-- Select All Button -->
-                    <Button Name="SelectAllButton" Grid.Column="2" Content="Mark all" 
+                    <Button Name="SelectAllButton" Grid.Column="3" Content="Mark all" 
                             Click="SelectAllButton_Click" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,4,4" 
                             ToolTip="Select All (Ctrl+A)&#10;Select all files in the list"/>
                     
                     <!-- Clear All Button -->
-                    <Button Name="ClearAllButton" Grid.Column="3" Content="Clear All" 
+                    <Button Name="ClearAllButton" Grid.Column="4" Content="Clear All" 
                             Click="ClearAllButton_Click" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" 
                             ToolTip="Clear all selections"/>
 
@@ -200,7 +207,8 @@
                 <ListView Name="FileListView" Grid.Row="1" Margin="4,0,4,4" FontSize="13"
                           Background="{DynamicResource ThemeListViewBackground}"
                           Foreground="{DynamicResource ThemeForeground}"
-                          BorderBrush="{DynamicResource ThemeBorderBrush}">
+                          BorderBrush="{DynamicResource ThemeBorderBrush}"
+                          SelectionMode="Multiple">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
                             <Setter Property="ToolTip" Value="{Binding Name}"/>

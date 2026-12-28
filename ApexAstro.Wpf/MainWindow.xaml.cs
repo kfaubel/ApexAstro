@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 
 namespace ApexAstro.Wpf
 {
@@ -261,6 +263,8 @@ namespace ApexAstro.Wpf
             FileListView.SelectionChanged += FileListView_SelectionChanged;
             FileListView.PreviewKeyDown += FileListView_PreviewKeyDown;
             FileListView.PreviewMouseLeftButtonDown += FileListView_PreviewMouseLeftButtonDown;
+            FileListView.PreviewMouseMove += FileListView_PreviewMouseMove;
+            FileListView.MouseLeftButtonUp += FileListView_MouseLeftButtonUp;
             UpdateImageDisplay();
 
             // Handle pane resize for Fit mode
@@ -1236,6 +1240,10 @@ namespace ApexAstro.Wpf
         /// </summary>
         private void FileListView_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
+            // Capture the starting point for potential drag operation
+            _dragStartPoint = e.GetPosition(FileListView);
+            _isDragging = false;
+
             if (_viewModel == null) return;
 
             // Walk up the visual tree from the clicked element to see if it is (inside) a CheckBox
@@ -1296,7 +1304,152 @@ namespace ApexAstro.Wpf
                     e.Handled = true;
                 }
             }
+            else if (e.Key == System.Windows.Input.Key.C && 
+                     (System.Windows.Input.Keyboard.IsKeyDown(System.Windows.Input.Key.LeftCtrl) ||
+                      System.Windows.Input.Keyboard.IsKeyDown(System.Windows.Input.Key.RightCtrl)))
+            {
+                // Ctrl+C: Copy ListView-selected files to clipboard
+                var selectedFiles = new List<string>();
+                foreach (var item in FileListView.SelectedItems)
+                {
+                    if (item is FileItem fileItem)
+                    {
+                        selectedFiles.Add(fileItem.Path);
+                    }
+                }
+                
+                if (selectedFiles.Any())
+                {
+                    try
+                    {
+                        var filePaths = new System.Collections.Specialized.StringCollection();
+                        foreach (var filePath in selectedFiles)
+                        {
+                            filePaths.Add(filePath);
+                        }
+                        System.Windows.Forms.Clipboard.SetFileDropList(filePaths);
+                        _loggingService?.LogInfo($"Copied {selectedFiles.Count} file(s) to clipboard");
+                    }
+                    catch (Exception ex)
+                    {
+                        _loggingService?.LogError("Clipboard", $"Error copying files to clipboard: {ex.Message}", ex);
+                        System.Windows.MessageBox.Show($"Error copying files to clipboard: {ex.Message}",
+                            "Copy Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+                    }
+                }
+                e.Handled = true;
+            }
         }
+
+        private System.Windows.Point _dragStartPoint;
+        private bool _isDragging = false;
+        private DragPreviewWindow? _dragPreviewWindow;
+
+        private void FileListView_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (_isDragging || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
+                return;
+
+            System.Windows.Point currentPoint = e.GetPosition(FileListView);
+            
+            // Calculate the distance moved from the drag start point
+            double distance = Math.Abs(currentPoint.X - _dragStartPoint.X) + 
+                             Math.Abs(currentPoint.Y - _dragStartPoint.Y);
+            
+            // Only start drag if the user has moved the mouse enough (threshold ~5 pixels)
+            if (distance > 5)
+            {
+                _isDragging = true;
+                
+                // Get files selected in the ListView (highlighted/focused items)
+                var selectedFiles = new List<string>();
+                foreach (var item in FileListView.SelectedItems)
+                {
+                    if (item is FileItem fileItem)
+                    {
+                        selectedFiles.Add(fileItem.Path);
+                    }
+                }
+                
+                if (selectedFiles.Any())
+                {
+                    var fileCollection = new System.Collections.Specialized.StringCollection();
+                    fileCollection.AddRange(selectedFiles.ToArray());
+                    
+                    var dataObject = new System.Windows.DataObject();
+                    dataObject.SetFileDropList(fileCollection);
+                    
+                    // Create and show preview window
+                    _dragPreviewWindow = new DragPreviewWindow(selectedFiles, selectedFiles[0]);
+                    _dragPreviewWindow.Show();
+                    
+                    // Set up timer to update preview position during drag
+                    var timer = new System.Windows.Threading.DispatcherTimer
+                    {
+                        Interval = TimeSpan.FromMilliseconds(16) // ~60 FPS
+                    };
+                    
+                    timer.Tick += (s, evt) =>
+                    {
+                        try
+                        {
+                            if (_dragPreviewWindow != null)
+                            {
+                                System.Windows.Point mousePos = System.Windows.Input.Mouse.GetPosition(null);
+                                _dragPreviewWindow.Left = mousePos.X + 10;
+                                _dragPreviewWindow.Top = mousePos.Y + 10;
+                            }
+                        }
+                        catch { }
+                    };
+                    
+                    timer.Start();
+                    
+                    try
+                    {
+                        System.Windows.DragDrop.DoDragDrop(FileListView, dataObject, System.Windows.DragDropEffects.Copy);
+                    }
+                    catch (Exception ex)
+                    {
+                        _loggingService?.LogError("Drag-Drop", $"Error during drag-drop: {ex.Message}", ex);
+                    }
+                    finally
+                    {
+                        timer.Stop();
+                        
+                        // Close preview window
+                        if (_dragPreviewWindow != null)
+                        {
+                            try
+                            {
+                                _dragPreviewWindow.Close();
+                            }
+                            catch { }
+                            _dragPreviewWindow = null;
+                        }
+                    }
+                }
+                
+                _isDragging = false;
+            }
+        }
+
+        private void FileListView_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            _isDragging = false;
+            
+            // Clean up preview window if it somehow wasn't closed
+            if (_dragPreviewWindow != null)
+            {
+                try
+                {
+                    _dragPreviewWindow.Close();
+                }
+                catch { }
+                _dragPreviewWindow = null;
+            }
+        }
+
 
         /// <summary>
         /// Updates the image display based on the currently selected file in the ListView.
@@ -2323,6 +2476,11 @@ namespace ApexAstro.Wpf
             }
         }
 
+        private void RejectMarkedButton_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel?.RejectSelectedFiles();
+        }
+
         private void DeleteSelectedButton_Click(object sender, RoutedEventArgs e)
         {
             _viewModel?.DeleteSelectedFilesToRecycleBin();
@@ -2361,7 +2519,7 @@ namespace ApexAstro.Wpf
         /// <summary>
         /// Applies auto-mark logic: marks files for deletion that don't meet the criteria
         /// </summary>
-        private void ApplyAutoMark(List<AutoMarkCriteria> criteriaList)
+        private void ApplyAutoMark(List<AutoMarkCriteria> criteriaList, bool initialFolderLoad = false)
         {
             if (_viewModel?.Files == null)
                 return;
@@ -2426,9 +2584,10 @@ namespace ApexAstro.Wpf
                     }
                 }
 
-                if (markedCount > 0)
+                if (initialFolderLoad && markedCount > 0)
                 {
-                    _viewModel.SortByColumn("Mark");
+                    _viewModel.SortByColumnAscending("Mark");
+                    ScrollFileListToTop();
                 }
 
                 _loggingService.LogInfo($"Auto-mark: Marked {markedCount} of {_viewModel.Files.Count} files for deletion based on criteria");
@@ -2477,7 +2636,7 @@ namespace ApexAstro.Wpf
                 return;
             }
 
-            ApplyAutoMark(enabledCriteria);
+            ApplyAutoMark(enabledCriteria, initialFolderLoad: true);
         }
 
         private async void OpenFiles_Click(object sender, RoutedEventArgs e)
@@ -2773,6 +2932,37 @@ namespace ApexAstro.Wpf
                 _prefetchInProgress.Clear();
             }
         }
+
+        private void ScrollFileListToTop()
+        {
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Loaded,
+                new Action(() =>
+                {
+                    var scrollViewer = FindVisualChild<System.Windows.Controls.ScrollViewer>(FileListView);
+                    scrollViewer?.ScrollToTop();
+                }));
+        }
+
+        private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is T matched)
+                {
+                    return matched;
+                }
+
+                var descendant = FindVisualChild<T>(child);
+                if (descendant != null)
+                {
+                    return descendant;
+                }
+            }
+
+            return null;
+        }
         #endregion
 
         /// <summary>
@@ -2801,6 +2991,119 @@ namespace ApexAstro.Wpf
                 HistogramSplitterRow.Height = new GridLength(0, GridUnitType.Pixel);
                 HistogramRow.MinHeight = 0;
                 HistogramRow.Height = new GridLength(0, GridUnitType.Pixel);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A floating preview window that follows the mouse during drag operations.
+    /// Displays a thumbnail of the first file and shows the count of files being dragged.
+    /// </summary>
+    public class DragPreviewWindow : Window
+    {
+        public DragPreviewWindow(List<string> filePaths, string firstFilePath)
+        {
+            InitializeWindow();
+            LoadPreviewImage(firstFilePath, filePaths.Count);
+        }
+
+        private void InitializeWindow()
+        {
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = new SolidColorBrush(Colors.Transparent);
+            ShowInTaskbar = false;
+            Topmost = true;
+            IsHitTestVisible = false;
+            Width = 120;
+            Height = 140;
+            Opacity = 0.9;
+        }
+
+        private void LoadPreviewImage(string filePath, int fileCount)
+        {
+            try
+            {
+                var border = new Border
+                {
+                    BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 100, 100)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(240, 240, 240))
+                };
+
+                var stackPanel = new StackPanel { Orientation = System.Windows.Controls.Orientation.Vertical };
+
+                // Container for the preview image
+                var imageContainer = new Grid
+                {
+                    Width = 100,
+                    Height = 90,
+                    Margin = new Thickness(5),
+                    Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(200, 200, 200))
+                };
+
+                try
+                {
+                    // Try to load the image file
+                    var image = new System.Windows.Controls.Image
+                    {
+                        Stretch = Stretch.UniformToFill
+                    };
+                    
+                    var bitmapImage = new BitmapImage();
+                    bitmapImage.BeginInit();
+                    bitmapImage.UriSource = new Uri(filePath);
+                    bitmapImage.DecodePixelWidth = 100;
+                    bitmapImage.DecodePixelHeight = 90;
+                    bitmapImage.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmapImage.EndInit();
+
+                    image.Source = bitmapImage;
+                    imageContainer.Children.Add(image);
+                }
+                catch
+                {
+                    // If image fails to load, use a generic file icon
+                    var textBlock = new TextBlock
+                    {
+                        Text = System.IO.Path.GetExtension(filePath).TrimStart('.').ToUpper(),
+                        Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(100, 100, 100)),
+                        HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                        VerticalAlignment = System.Windows.VerticalAlignment.Center,
+                        FontSize = 12,
+                        FontWeight = FontWeights.Bold
+                    };
+                    imageContainer.Children.Add(textBlock);
+                }
+
+                stackPanel.Children.Add(imageContainer);
+
+                // Add file count indicator
+                var countText = new TextBlock
+                {
+                    Text = $"{fileCount} file{(fileCount != 1 ? "s" : "")}",
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(60, 60, 60)),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 5)
+                };
+                stackPanel.Children.Add(countText);
+
+                border.Child = stackPanel;
+                Content = border;
+            }
+            catch
+            {
+                // Fallback: just show text
+                Content = new TextBlock
+                {
+                    Text = $"{fileCount} file{(fileCount != 1 ? "s" : "")}",
+                    Foreground = System.Windows.Media.Brushes.Black,
+                    Padding = new Thickness(10),
+                    TextWrapping = TextWrapping.Wrap
+                };
             }
         }
     }

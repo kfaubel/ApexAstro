@@ -483,5 +483,33 @@ namespace ApexAstro.Tests
             Assert.Contains(issues, i => i.Contains("NAXIS1"));
             Assert.Contains(issues, i => i.Contains("NAXIS2"));
         }
+
+        [Theory]
+        [InlineData("CCD-TEMP", -10.5, "-10")]
+        [InlineData("CCD_TEMP", 20.7, "21")]
+        [InlineData("CCD_TIME", -15.3, "-15")]
+        [InlineData("TEMP", 0.4, "0")]
+        [InlineData("TEMP", 25.6, "26")]
+        [InlineData("CCD-TEMP", -0.4, "0")]  // -0 should display as 0
+        public void FormatHeaderValue_TemperatureKeyword_RoundsToWholeNumber(string keyword, double value, string expected)
+        {
+            // Act
+            var result = FitsUtilities.FormatHeaderValue(keyword, value);
+
+            // Assert
+            Assert.Equal(expected, result);
+        }
+
+        [Fact]
+        public void FormatHeaderValue_NonTemperatureKeyword_DoesNotRound()
+        {
+            // Act
+            var result = FitsUtilities.FormatHeaderValue("EXPTIME", 1.5);
+
+            // Assert
+            // Should not round to whole number
+            Assert.NotEqual("2", result);
+            Assert.NotEqual("1", result);
+        }
     }
 }

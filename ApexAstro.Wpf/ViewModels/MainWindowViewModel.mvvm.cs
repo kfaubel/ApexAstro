@@ -11,6 +11,7 @@ using System;
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Windows.Data;
 using System.Globalization;
@@ -1259,6 +1260,19 @@ namespace ApexAstro.Wpf.ViewModels
             ApplyCurrentSort();
         }
 
+        /// <summary>
+        /// Applies a column sort without toggling the existing direction.
+        /// Used by initial folder quality marking to guarantee marked files sort first.
+        /// </summary>
+        public void SortByColumnAscending(string columnName)
+        {
+            if (string.IsNullOrEmpty(columnName) || Files.Count == 0) return;
+
+            _currentSortColumn = columnName;
+            _currentSortDirection = ListSortDirection.Ascending;
+            ApplyCurrentSort();
+        }
+
         private void ApplyCurrentSort()
         {
             if (string.IsNullOrEmpty(_currentSortColumn) || Files.Count == 0)
@@ -1315,9 +1329,9 @@ namespace ApexAstro.Wpf.ViewModels
                     ? files.OrderBy(f => f.Mean ?? double.MaxValue).ToList()
                     : files.OrderByDescending(f => f.Mean ?? double.MinValue).ToList(),
 
-                "Mark" => direction == ListSortDirection.Ascending 
-                    ? files.OrderBy(f => f.IsSelected).ThenBy(f => GetDisplayFileName(f), StringComparer.OrdinalIgnoreCase).ToList()
-                    : files.OrderByDescending(f => f.IsSelected).ThenByDescending(f => GetDisplayFileName(f), StringComparer.OrdinalIgnoreCase).ToList(),
+                "Mark" => direction == ListSortDirection.Ascending
+                    ? files.OrderByDescending(f => f.IsSelected).ThenBy(f => GetDisplayFileName(f), StringComparer.OrdinalIgnoreCase).ToList()
+                    : files.OrderBy(f => f.IsSelected).ThenByDescending(f => GetDisplayFileName(f), StringComparer.OrdinalIgnoreCase).ToList(),
                     
                 _ when _appConfig.CustomKeywords.Contains(columnName) =>
                     SortByDictionaryValue(files, f => f.CustomKeywords, columnName, direction),
@@ -2200,6 +2214,90 @@ namespace ApexAstro.Wpf.ViewModels
                 System.Windows.MessageBox.Show($"Error deleting files: {ex.Message}",
                     "Delete Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.None);
             }
+        }
+
+        public void RejectSelectedFiles()
+        {
+            var selectedFiles = Files.Where(f => f.IsSelected).ToList();
+            if (!selectedFiles.Any())
+                return;
+
+            try
+            {
+                if (SelectedIndex >= 0 && SelectedIndex < Files.Count)
+                {
+                    var currentFile = Files[SelectedIndex];
+                    if (selectedFiles.Contains(currentFile))
+                    {
+                        ClearImageRequested?.Invoke();
+                    }
+                }
+
+                var currentDirectory = Path.GetDirectoryName(selectedFiles[0].Path);
+                if (string.IsNullOrEmpty(currentDirectory))
+                    throw new InvalidOperationException("Unable to determine current directory.");
+
+                var rejectedDirectory = Path.Combine(currentDirectory, "rejected");
+                
+                // Create the rejected subdirectory if it doesn't exist
+                if (!Directory.Exists(rejectedDirectory))
+                {
+                    Directory.CreateDirectory(rejectedDirectory);
+                }
+
+                _fileManagementService.MoveSelectedFiles(selectedFiles, rejectedDirectory, false);
+
+                for (int i = Files.Count - 1; i >= 0; i--)
+                {
+                    if (Files[i].IsSelected)
+                    {
+                        Files.RemoveAt(i);
+                    }
+                }
+
+                OnPropertyChanged(nameof(HasSelectedFiles));
+                OnPropertyChanged(nameof(FileSelectionStatusText));
+                OnPropertyChanged(nameof(StatusBarText));
+
+                ShowAutoClosingMessage($"Successfully rejected {selectedFiles.Count} file(s) to 'rejected' folder.", "Reject Complete");
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show($"Error rejecting files: {ex.Message}",
+                    "Reject Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.None);
+            }
+        }
+
+        public void CopySelectedFilesToClipboard()
+        {
+            var selectedFiles = Files.Where(f => f.IsSelected).ToList();
+            if (!selectedFiles.Any())
+                return;
+
+            try
+            {
+                var filePaths = new System.Collections.Specialized.StringCollection();
+                foreach (var file in selectedFiles)
+                {
+                    filePaths.Add(file.Path);
+                }
+
+                System.Windows.Forms.Clipboard.SetFileDropList(filePaths);
+                _loggingService?.LogInfo($"Copied {selectedFiles.Count} file(s) to clipboard");
+            }
+            catch (Exception ex)
+            {
+                _loggingService?.LogError("Clipboard", $"Error copying files to clipboard: {ex.Message}", ex);
+                System.Windows.MessageBox.Show($"Error copying files to clipboard: {ex.Message}",
+                    "Copy Error", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+            }
+        }
+
+        public System.Collections.Generic.List<string> GetSelectedFilePaths()
+        {
+            return Files.Where(f => f.IsSelected)
+                .Select(f => f.Path)
+                .ToList();
         }
 
         /// <summary>
