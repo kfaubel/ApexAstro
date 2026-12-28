@@ -1,5 +1,13 @@
 ApexAstro Release Notes
 
+v1.13.0
+* Multi-select support for copy (Ctrl+C) and drag operations using ListView selection
+  (Ctrl+Click and Shift+Click to select multiple files)
+* Temperature keyword values (CCD-TEMP, CCD_TIME, TEMP) now round to nearest whole number
+  for cleaner display (e.g., 20.7 displays as 21, -0.4 displays as 0)
+* Increased menu bar font size for better visibility
+* Separated selection model: ListView selection for copy/drag, checkboxes for other operations
+
 v1.10.0
 * Added (experimental) SNR analysis to help predict how much data is required to reach
 the quality target for a project.
